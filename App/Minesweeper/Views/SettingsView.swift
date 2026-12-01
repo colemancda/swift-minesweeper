@@ -1,0 +1,50 @@
+import MinesweeperEngine
+import SwiftUI
+
+/// App settings: a Settings window on macOS, a sheet on iOS.
+struct SettingsView: View {
+
+    @AppStorage(SettingsKey.questionMarks) private var questionMarks = true
+
+    @AppStorage(SettingsKey.timerFormat) private var timerFormat = TimerFormat.seconds
+
+    @AppStorage(SettingsKey.appearance) private var appearance = AppearanceSetting.system
+
+    @AppStorage(SettingsKey.autoPause) private var autoPause = true
+
+    @AppStorage(SettingsKey.haptics) private var haptics = true
+
+    var body: some View {
+        Form {
+            Section("Gameplay") {
+                Toggle("Question marks", isOn: $questionMarks)
+                Toggle("Pause when inactive", isOn: $autoPause)
+                #if os(iOS)
+                Toggle("Haptics", isOn: $haptics)
+                #endif
+            }
+            Section("Display") {
+                Picker("Timer", selection: $timerFormat) {
+                    ForEach(TimerFormat.allCases, id: \.self) { format in
+                        Text(format.title).tag(format)
+                    }
+                }
+                Picker("Appearance", selection: $appearance) {
+                    ForEach(AppearanceSetting.allCases) { setting in
+                        Text(setting.title).tag(setting)
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .navigationTitle("Settings")
+        #if os(macOS)
+        .frame(width: 380)
+        .fixedSize(horizontal: false, vertical: true)
+        #endif
+    }
+}
+
+#Preview {
+    SettingsView()
+}
