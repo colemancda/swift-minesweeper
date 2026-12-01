@@ -26,6 +26,11 @@ public struct GameClock: Hashable, Sendable {
         self.startedAt = nil
     }
 
+    /// Adds time without running, for example a penalty for using a hint.
+    public mutating func add(_ duration: Duration) {
+        accumulated += duration
+    }
+
     /// Stops and clears the time.
     public mutating func reset() {
         accumulated = .zero
