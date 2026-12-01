@@ -2,7 +2,7 @@ import AVFoundation
 import MinesweeperEngine
 import os
 
-/// Short sound effects, synthesised in code so the app ships no audio files.
+/// Short sound effects. Reveal and mark use Kenney's CC0 UI sounds; explosion and win are synthesised.
 ///
 /// Sounds are built once into PCM buffers and played through one engine. On iOS they mix with
 /// other audio and respect the silent switch.
@@ -88,6 +88,9 @@ final class SoundEffects {
     // MARK: - Synthesis
 
     private func makeBuffer(for sound: Sound) -> AVAudioPCMBuffer? {
+        if let file = recordedName(for: sound), let buffer = loadBuffer(named: file) {
+            return buffer
+        }
         let samples: [Float] = switch sound {
         case .reveal: tone(frequencies: [1_400], duration: 0.035, decay: 90, volume: 0.35)
         case .mark: tone(frequencies: [880, 1_320], duration: 0.09, decay: 35, volume: 0.35)
@@ -100,6 +103,26 @@ final class SoundEffects {
         for (index, sample) in samples.enumerated() {
             channel[index] = sample
         }
+        return buffer
+    }
+
+    /// The bundled recording for a sound, if it has one. The others are synthesised.
+    private func recordedName(for sound: Sound) -> String? {
+        switch sound {
+        case .reveal: "reveal"
+        case .mark: "mark"
+        case .explosion, .win: nil
+        }
+    }
+
+    /// Reads a bundled 44.1 kHz mono WAV into a buffer.
+    private func loadBuffer(named name: String) -> AVAudioPCMBuffer? {
+        guard let url = Bundle.main.url(forResource: name, withExtension: "wav"),
+              let file = try? AVAudioFile(forReading: url),
+              file.processingFormat.sampleRate == format.sampleRate,
+              file.processingFormat.channelCount == 1,
+              let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)),
+              (try? file.read(into: buffer)) != nil else { return nil }
         return buffer
     }
 
