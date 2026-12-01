@@ -14,11 +14,14 @@ struct SettingsView: View {
 
     @AppStorage(SettingsKey.haptics) private var haptics = true
 
+    @AppStorage(SettingsKey.sound) private var sound = true
+
     var body: some View {
         Form {
             Section("Gameplay") {
                 Toggle("Question marks", isOn: $questionMarks)
                 Toggle("Pause when inactive", isOn: $autoPause)
+                Toggle("Sound effects", isOn: $sound)
                 #if os(iOS)
                 Toggle("Haptics", isOn: $haptics)
                 #endif
