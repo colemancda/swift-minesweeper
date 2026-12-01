@@ -16,6 +16,8 @@ enum SettingsKey {
 
     static let sound = "sound"
 
+    static let noGuess = "noGuess"
+
     static let customWidth = "customWidth"
 
     static let customHeight = "customHeight"
