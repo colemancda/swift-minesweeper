@@ -21,11 +21,12 @@ func color(_ hex: UInt32, _ alpha: CGFloat = 1) -> CGColor {
     )
 }
 
-func makeContext() -> CGContext {
+/// - Parameter opaque: Draw without an alpha channel, as the App Store requires for iOS icons.
+func makeContext(opaque: Bool = false) -> CGContext {
     CGContext(
         data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: 0,
         space: CGColorSpace(name: CGColorSpace.sRGB)!,
-        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        bitmapInfo: (opaque ? CGImageAlphaInfo.noneSkipLast : CGImageAlphaInfo.premultipliedLast).rawValue
     )!
 }
 
@@ -154,8 +155,8 @@ func write(_ context: CGContext, name: String) throws {
 
 try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
 
-// iOS: full bleed, opaque.
-let ios = makeContext()
+// iOS: full bleed, opaque, with no alpha channel.
+let ios = makeContext(opaque: true)
 drawArtwork(in: CGRect(x: 0, y: 0, width: size, height: size), context: ios)
 try write(ios, name: "ios-1024.png")
 
