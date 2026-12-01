@@ -84,9 +84,30 @@ import Testing
     @Test func middleButtonChords() {
         let cell = Coordinate(x: 4, y: 4)
         // Local monitors don't see events sent from code, so call the monitor's handler directly.
-        #expect(scene.handleOtherMouse(event(.otherMouseDown, at: cell), in: view))
-        #expect(scene.handleOtherMouse(event(.otherMouseUp, at: cell), in: view))
+        #expect(scene.handleMonitoredEvent(event(.otherMouseDown, at: cell), in: view))
+        #expect(scene.handleMonitoredEvent(event(.otherMouseUp, at: cell), in: view))
         #expect(recorder.actions == [.chord(cell)])
+    }
+}
+#endif
+
+#if os(macOS)
+@MainActor
+@Suite struct ScrollInputTests {
+
+    /// Scroll events reach the scene through the same event monitor as the middle button,
+    /// which `MouseInputTests` covers; this checks what the scene does with them.
+    @Test func scrollingPansWithTheFingers() throws {
+        let scene = BoardScene(game: Game(difficulty: .expert, seed: 1))
+        scene.size = CGSize(width: 400, height: 400)
+        scene.zoom(by: 3)
+        let before = scene.visibleCenter
+        // Fingers moving left and up (natural scrolling) reveal more of the right and bottom.
+        let cgEvent = try #require(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: -60, wheel2: -40, wheel3: 0))
+        let event = try #require(NSEvent(cgEvent: cgEvent))
+        scene.scrollWheel(with: event)
+        #expect(scene.visibleCenter.x > before.x)
+        #expect(scene.visibleCenter.y < before.y)
     }
 }
 #endif
