@@ -9,6 +9,12 @@ struct StatisticsView: View {
     /// The game that just ended, whose best time is highlighted.
     let highlight: GameResult?
 
+    /// Whether the numbers include the player's other devices.
+    let isSynced: Bool
+
+    /// Opens Game Center's leaderboard, when signed in.
+    let showLeaderboards: ((Difficulty) -> Void)?
+
     let reset: (Difficulty) -> Void
 
     @State private var selection: Difficulty
@@ -17,9 +23,18 @@ struct StatisticsView: View {
 
     @Environment(\.dismiss) private var dismiss
 
-    init(statistics: Statistics, current: Difficulty, highlight: GameResult?, reset: @escaping (Difficulty) -> Void) {
+    init(
+        statistics: Statistics,
+        current: Difficulty,
+        highlight: GameResult?,
+        isSynced: Bool = false,
+        showLeaderboards: ((Difficulty) -> Void)? = nil,
+        reset: @escaping (Difficulty) -> Void
+    ) {
         self.statistics = statistics
         self.highlight = highlight
+        self.isSynced = isSynced
+        self.showLeaderboards = showLeaderboards
         self.reset = reset
         _selection = State(initialValue: highlight?.difficulty ?? current)
     }
@@ -33,12 +48,18 @@ struct StatisticsView: View {
                     }
                 }
 
-                Section("Results") {
+                Section {
                     LabeledContent("Played", value: stats.played, format: .number)
                     LabeledContent("Won", value: stats.won, format: .number)
                     LabeledContent("Win rate", value: stats.winRate, format: .percent.precision(.fractionLength(0)))
                     LabeledContent("Current streak", value: stats.currentStreak, format: .number)
                     LabeledContent("Best streak", value: stats.bestStreak, format: .number)
+                } header: {
+                    Text("Results")
+                } footer: {
+                    if isSynced {
+                        Text("Includes games on your other devices signed in to iCloud.")
+                    }
                 }
 
                 Section("Best Times") {
@@ -48,6 +69,16 @@ struct StatisticsView: View {
                     } else {
                         ForEach(Array(stats.bestTimes.enumerated()), id: \.offset) { index, best in
                             bestTimeRow(rank: index + 1, best: best)
+                        }
+                    }
+                }
+
+                if let showLeaderboards, selection.isPreset {
+                    Section {
+                        Button {
+                            showLeaderboards(selection)
+                        } label: {
+                            Label("Game Center Leaderboard", systemImage: "trophy")
                         }
                     }
                 }
@@ -73,7 +104,9 @@ struct StatisticsView: View {
             ) {
                 Button("Reset", role: .destructive) { reset(selection) }
             } message: {
-                Text("Games played, streaks and best times for this difficulty will be deleted. This can't be undone.")
+                Text(isSynced
+                    ? "Games played, streaks and best times for this difficulty will be deleted on all your devices. This can't be undone."
+                    : "Games played, streaks and best times for this difficulty will be deleted. This can't be undone.")
             }
         }
         #if os(macOS)
