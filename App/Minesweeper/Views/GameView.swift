@@ -12,6 +12,8 @@ struct GameView: View {
 
     @Environment(\.scenePhase) private var scenePhase
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     #if os(macOS)
     @Environment(\.controlActiveState) private var controlActiveState
     #endif
@@ -41,12 +43,24 @@ struct GameView: View {
                 }
             }
             #endif
+            .sheet(isPresented: $controller.isShowingStatistics) {
+                StatisticsView(
+                    statistics: controller.statistics,
+                    current: controller.difficulty,
+                    highlight: controller.lastResult
+                ) {
+                    controller.resetStatistics(for: $0)
+                }
+            }
             .focusedSceneValue(\.gameController, controller)
             .onAppear {
                 controller.scene.icons = .assetCatalog()
             }
             .onChange(of: colorScheme, initial: true) {
                 controller.scene.theme = colorScheme == .dark ? .dark : .light
+            }
+            .onChange(of: reduceMotion, initial: true) {
+                controller.scene.animatesGameOver = !reduceMotion
             }
             .onChange(of: questionMarks, initial: true) {
                 controller.questionMarksEnabled = questionMarks
@@ -107,7 +121,26 @@ struct GameView: View {
                         controller.resume()
                     }
                 }
+                if let result = controller.lastResult, !controller.isGameOverPanelDismissed {
+                    VStack {
+                        Spacer()
+                        GameOverPanel(
+                            result: result,
+                            playAgain: { controller.newGame() },
+                            tryAgain: { controller.restart() },
+                            showStatistics: { controller.isShowingStatistics = true },
+                            dismiss: { controller.isGameOverPanelDismissed = true }
+                        )
+                    }
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
             }
+            // Let the game-over tiles play before the panel slides in.
+            .animation(
+                reduceMotion ? nil : .spring(duration: 0.4).delay(controller.lastResult == nil ? 0 : 0.9),
+                value: controller.lastResult
+            )
+            .animation(reduceMotion ? nil : .spring(duration: 0.3), value: controller.isGameOverPanelDismissed)
             .ignoresSafeArea(edges: .bottom)
         }
         .background(Color(cgColor: controller.scene.theme.background.cgColor))
@@ -153,6 +186,14 @@ struct GameView: View {
             }
             .disabled(!controller.canPause && !controller.isPaused)
             .help(controller.isPaused ? "Resume" : "Pause")
+        }
+        ToolbarItem(placement: .primaryAction) {
+            Button {
+                controller.isShowingStatistics = true
+            } label: {
+                Label("Statistics", systemImage: "chart.bar")
+            }
+            .help("Statistics")
         }
         #if os(iOS)
         ToolbarItem(placement: .primaryAction) {
