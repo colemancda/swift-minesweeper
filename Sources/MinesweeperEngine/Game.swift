@@ -43,11 +43,16 @@ public struct Game: Hashable, Sendable, Codable {
 
     public private(set) var revealedCount = 0
 
-    public init(difficulty: Difficulty, seed: UInt64? = nil, questionMarksEnabled: Bool = true) {
+    /// Whether the mines are placed so the board can be solved from the first click without guessing.
+    public let isNoGuess: Bool
+
+    /// - Parameter noGuess: Place mines so the whole board follows by logic from the first click.
+    public init(difficulty: Difficulty, seed: UInt64? = nil, questionMarksEnabled: Bool = true, noGuess: Bool = false) {
         self.difficulty = difficulty
         self.seed = seed ?? UInt64.random(in: .min ... .max)
         self.board = Board(width: difficulty.width, height: difficulty.height)
         self.questionMarksEnabled = questionMarksEnabled
+        self.isNoGuess = noGuess
     }
 
     /// Creates a game with mines at fixed positions.
@@ -70,7 +75,7 @@ public extension Game {
     ///
     /// If no cell has been revealed yet, the new game also has no mines placed yet.
     func restarted() -> Game {
-        var game = Game(difficulty: difficulty, seed: seed, questionMarksEnabled: questionMarksEnabled)
+        var game = Game(difficulty: difficulty, seed: seed, questionMarksEnabled: questionMarksEnabled, noGuess: isNoGuess)
         if board.hasMines {
             game.board.placeMines(at: board.mineCoordinates)
             game.firstReveal = firstReveal
@@ -142,8 +147,9 @@ private extension Game {
 
     mutating func start(at coordinate: Coordinate) {
         if !board.hasMines {
-            var generator = SeededRandom(seed: seed)
-            board.placeMines(count: difficulty.mines, avoiding: coordinate, using: &generator)
+            board = isNoGuess
+                ? Self.noGuessBoard(difficulty: difficulty, seed: seed, firstReveal: coordinate)
+                : Self.randomBoard(difficulty: difficulty, seed: seed, firstReveal: coordinate)
             firstReveal = coordinate
         }
         if state == .ready {
@@ -223,5 +229,40 @@ private extension Game {
             flagged.append(board.coordinate(at: index))
         }
         return [.gameOver(won: true, mines: flagged, wrongFlags: [])]
+    }
+}
+
+// MARK: - Mine placement
+
+extension Game {
+
+    /// How many layouts to try for a no-guess board before settling for the last one.
+    static let noGuessAttempts = 500
+
+    static func randomBoard(difficulty: Difficulty, seed: UInt64, firstReveal: Coordinate) -> Board {
+        var board = Board(width: difficulty.width, height: difficulty.height)
+        var generator = SeededRandom(seed: seed)
+        board.placeMines(count: difficulty.mines, avoiding: firstReveal, using: &generator)
+        return board
+    }
+
+    /// Tries layouts from a sequence of seeds until one can be solved by logic from `firstReveal`.
+    ///
+    /// The same seed and first reveal always give the same board. Very dense boards may have no
+    /// solvable layout; then the last one tried is used.
+    static func noGuessBoard(difficulty: Difficulty, seed: UInt64, firstReveal: Coordinate) -> Board {
+        var board = randomBoard(difficulty: difficulty, seed: seed, firstReveal: firstReveal)
+        for attempt in 0 ..< noGuessAttempts {
+            if attempt > 0 {
+                let attemptSeed = seed &+ UInt64(attempt) &* 0x9E37_79B9_7F4A_7C15
+                board = randomBoard(difficulty: difficulty, seed: attemptSeed, firstReveal: firstReveal)
+            }
+            var trial = Game(difficulty: difficulty, mines: board.mineCoordinates)
+            _ = trial.reveal(firstReveal)
+            if Solver.isSolvableWithoutGuessing(trial) {
+                return board
+            }
+        }
+        return board
     }
 }
