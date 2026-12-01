@@ -18,6 +18,10 @@ enum SettingsKey {
 
     static let noGuess = "noGuess"
 
+    static let iCloudStatistics = "iCloudStatistics"
+
+    static let gameCenter = "gameCenter"
+
     static let customWidth = "customWidth"
 
     static let customHeight = "customHeight"
