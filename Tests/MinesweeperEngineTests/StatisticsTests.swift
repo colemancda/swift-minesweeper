@@ -48,6 +48,16 @@ import Testing
         #expect(stats.bestTimes.last?.duration == .seconds(90))
     }
 
+    @Test func replayedWinsCountButStayOutOfBestTimes() {
+        var stats = DifficultyStatistics()
+        stats.record(won: true, duration: .seconds(50))
+        #expect(stats.record(won: true, duration: .seconds(10), countsForBestTimes: false) == nil)
+        #expect(stats.played == 2)
+        #expect(stats.won == 2)
+        #expect(stats.currentStreak == 2)
+        #expect(stats.bestTimes.map(\.duration) == [.seconds(50)])
+    }
+
     @Test func statisticsAreKeptPerDifficulty() {
         var stats = Statistics()
         stats.record(.beginner, won: true, duration: .seconds(10))
