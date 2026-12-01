@@ -40,6 +40,9 @@ struct GameCommands: Commands {
             Button(controller?.isPaused == true ? "Resume" : "Pause") { controller?.togglePause() }
                 .keyboardShortcut("p")
                 .disabled(controller.map { !$0.canPause && !$0.isPaused } ?? true)
+            Button("Statistics") { controller?.isShowingStatistics = true }
+                .keyboardShortcut("s", modifiers: [.command, .shift])
+                .disabled(controller == nil)
         }
     }
 }
