@@ -26,6 +26,8 @@ struct GameView: View {
 
     @AppStorage(SettingsKey.haptics) private var haptics = true
 
+    @AppStorage(SettingsKey.sound) private var sound = true
+
     var body: some View {
         content
             .sheet(isPresented: $controller.isShowingCustomGame) {
@@ -55,12 +57,25 @@ struct GameView: View {
             .focusedSceneValue(\.gameController, controller)
             .onAppear {
                 controller.scene.icons = .assetCatalog()
+                #if os(iOS)
+                // Turn wide boards on their side in portrait, and keep cells big enough to tap.
+                if UIDevice.current.userInterfaceIdiom == .phone {
+                    controller.scene.allowsTransposition = true
+                }
+                controller.scene.minimumCellSize = 22
+                #endif
+            }
+            .onChange(of: sound, initial: true) {
+                controller.sounds.isEnabled = sound
+            }
+            .onChange(of: controller.lastResult) {
+                announceResult()
             }
             .onChange(of: colorScheme, initial: true) {
                 controller.scene.theme = colorScheme == .dark ? .dark : .light
             }
             .onChange(of: reduceMotion, initial: true) {
-                controller.scene.animatesGameOver = !reduceMotion
+                controller.scene.animatesEffects = !reduceMotion
             }
             .onChange(of: questionMarks, initial: true) {
                 controller.questionMarksEnabled = questionMarks
@@ -115,7 +130,22 @@ struct GameView: View {
         VStack(spacing: 0) {
             HeaderView(controller: controller, timerFormat: timerFormat)
             ZStack {
+                KeyboardControls(controller: controller)
                 SpriteView(scene: controller.scene, options: [.ignoresSiblingOrder])
+                    .accessibilityElement()
+                    .accessibilityLabel("Board")
+                    .accessibilityValue(controller.cursorDescription ?? String(localized: "Swipe up or down to move between cells"))
+                    .accessibilityHint("Double-tap to reveal. Use the actions to flag or move up and down.")
+                    .accessibilityAdjustableAction { direction in
+                        controller.stepCursor(forward: direction == .increment)
+                    }
+                    .accessibilityAction { controller.activateCursor(.primary) }
+                    .accessibilityAction(named: "Flag") { controller.activateCursor(.secondary) }
+                    .accessibilityAction(named: "Chord") { controller.activateCursor(.chord) }
+                    .accessibilityAction(named: "Move Up") { controller.moveCursor(columns: 0, rows: -1) }
+                    .accessibilityAction(named: "Move Down") { controller.moveCursor(columns: 0, rows: 1) }
+                    .accessibilityAction(named: "Move Left") { controller.moveCursor(columns: -1, rows: 0) }
+                    .accessibilityAction(named: "Move Right") { controller.moveCursor(columns: 1, rows: 0) }
                 if controller.isPaused {
                     PauseOverlay(background: Color(cgColor: controller.scene.theme.background.cgColor)) {
                         controller.resume()
@@ -215,6 +245,19 @@ struct GameView: View {
 
     private func autoPauseIfNeeded() {
         if autoPause { controller.pause() }
+    }
+
+    // MARK: - VoiceOver
+
+    private func announceResult() {
+        guard let result = controller.lastResult else { return }
+        var message = result.won
+            ? String(localized: "You win! Time \(result.duration.resultText).")
+            : String(localized: "Game over. You hit a mine.")
+        if let rank = result.bestTimeRank {
+            message += " " + (rank == 0 ? String(localized: "New best time!") : String(localized: "Best time number \(rank + 1)."))
+        }
+        AccessibilityNotification.Announcement(message).post()
     }
 }
 
