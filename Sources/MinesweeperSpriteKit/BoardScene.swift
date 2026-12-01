@@ -1,7 +1,9 @@
 import MinesweeperEngine
 import SpriteKit
-#if canImport(AppKit)
+#if os(macOS)
 import AppKit
+#elseif os(iOS)
+import UIKit
 #endif
 
 /// Draws a ``Game``'s board, centred and sized to fit the view.
@@ -11,6 +13,14 @@ import AppKit
 public final class BoardScene: SKScene {
 
     public private(set) var game: Game
+
+    public weak var boardDelegate: (any BoardSceneDelegate)?
+
+    /// What a plain click or tap does.
+    public var inputMode: BoardInputMode = .reveal
+
+    /// How long a touch must be held to flag a cell.
+    public var longPressDuration: TimeInterval = 0.35
 
     public var theme: Theme {
         didSet {
@@ -51,6 +61,25 @@ public final class BoardScene: SKScene {
 
     private var factory: TileTextureFactory?
 
+    /// The press in progress, if any. See `BoardScene+Press.swift`.
+    var press: Press?
+
+    /// Cells drawn sunken because of the current press.
+    private var pressedCells: Set<Coordinate> = []
+
+    #if os(macOS)
+    var isLeftMouseDown = false
+    var isRightMouseDown = false
+    var isControlClick = false
+    var otherMouseMonitor: Any?
+    #endif
+
+    #if os(iOS)
+    var trackedTouch: UITouch?
+    var touchStart: CGPoint = .zero
+    var longPressFired = false
+    #endif
+
     public init(game: Game, theme: Theme = .light) {
         self.game = game
         self.theme = theme
@@ -75,6 +104,9 @@ public final class BoardScene: SKScene {
         let resized = game.difficulty.width != self.game.difficulty.width
             || game.difficulty.height != self.game.difficulty.height
         self.game = game
+        if game.isOver {
+            cancelPress()
+        }
         if resized {
             buildCellNodes()
             layoutBoard()
@@ -130,8 +162,17 @@ public final class BoardScene: SKScene {
         displayScale = view.traitCollection.displayScale
         #elseif canImport(AppKit)
         displayScale = view.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        startMonitoringOtherMouse(in: view)
         #endif
         rebuildTextures()
+    }
+
+    override public func willMove(from view: SKView) {
+        super.willMove(from: view)
+        cancelPress()
+        #if os(macOS)
+        stopMonitoringOtherMouse()
+        #endif
     }
 
     override public func didChangeSize(_ oldSize: CGSize) {
@@ -183,10 +224,20 @@ public final class BoardScene: SKScene {
         refreshTiles(force: true)
     }
 
+    /// Sinks `cells` to show what the current press will act on.
+    func setPressedCells(_ cells: Set<Coordinate>) {
+        guard cells != pressedCells else { return }
+        pressedCells = cells
+        refreshTiles()
+    }
+
     private func refreshTiles(force: Bool = false) {
         guard let factory else { return }
         for node in cellNodes {
-            let tile = Tile(cell: game.board[node.coordinate], at: node.coordinate, state: game.state)
+            var tile = Tile(cell: game.board[node.coordinate], at: node.coordinate, state: game.state)
+            if pressedCells.contains(node.coordinate), tile == .hidden || tile == .question {
+                tile = .pressed
+            }
             if force || tile != node.tile || node.texture == nil {
                 node.show(tile, using: factory)
             }
