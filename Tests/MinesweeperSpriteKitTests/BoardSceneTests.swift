@@ -122,3 +122,63 @@ import Testing
         }
     }
 }
+
+@MainActor
+@Suite struct GameOverSequenceTests {
+
+    /// A started game and a scene showing it.
+    private func setUp(animates: Bool = true) -> (Game, BoardScene) {
+        var game = Game(difficulty: .intermediate, seed: 12)
+        _ = game.reveal(Coordinate(x: 8, y: 8))
+        let scene = BoardScene(game: game)
+        scene.size = CGSize(width: 600, height: 600)
+        scene.animatesGameOver = animates
+        scene.show(game)
+        return (game, scene)
+    }
+
+    @Test func lossRevealsMinesInRingsFromTheDetonation() throws {
+        var (game, scene) = setUp()
+        let mines = game.board.mineCoordinates
+        let detonated = try #require(mines.first)
+        _ = game.reveal(detonated)
+        scene.show(game)
+
+        #expect(scene.tile(at: detonated) == .detonated)
+        #expect(!scene.hasPendingTexture(at: detonated), "the mine that went off shows at once")
+        for mine in mines.dropFirst() {
+            #expect(scene.tile(at: mine) == .mine, "tiles report the final state straight away")
+            #expect(scene.hasPendingTexture(at: mine), "but the picture waits for its ring")
+        }
+    }
+
+    @Test func winFlagsAppearInRings() {
+        var (game, scene) = setUp()
+        for coordinate in game.board.coordinates where !game.board[coordinate].isMine {
+            _ = game.reveal(coordinate)
+        }
+        scene.show(game)
+        #expect(game.state == .won)
+        let pending = game.board.mineCoordinates.filter { scene.hasPendingTexture(at: $0) }
+        #expect(!pending.isEmpty)
+        #expect(game.board.mineCoordinates.allSatisfy { scene.tile(at: $0) == .flag })
+    }
+
+    @Test func noSequenceWhenAnimationIsOff() throws {
+        var (game, scene) = setUp(animates: false)
+        let mine = try #require(game.board.mineCoordinates.first)
+        _ = game.reveal(mine)
+        scene.show(game)
+        #expect(game.board.coordinates.allSatisfy { !scene.hasPendingTexture(at: $0) })
+    }
+
+    @Test func newGameCancelsAPendingSequence() throws {
+        var (game, scene) = setUp()
+        let mines = game.board.mineCoordinates
+        _ = game.reveal(try #require(mines.first))
+        scene.show(game)
+        scene.show(game.restarted())
+        #expect(mines.allSatisfy { !scene.hasPendingTexture(at: $0) })
+        #expect(mines.allSatisfy { scene.tile(at: $0) == .hidden })
+    }
+}
