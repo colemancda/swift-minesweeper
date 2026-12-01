@@ -39,9 +39,16 @@ public struct DifficultyStatistics: Hashable, Sendable, Codable {
 
     /// Records a finished game.
     ///
+    /// - Parameter countsForBestTimes: Pass `false` for a replayed layout: it still counts as played and won,
+    ///   but its time stays out of ``bestTimes``.
     /// - Returns: The zero-based rank of a win in ``bestTimes``, or `nil` if it did not make the list or was a loss.
     @discardableResult
-    public mutating func record(won didWin: Bool, duration: Duration, date: Date = .now) -> Int? {
+    public mutating func record(
+        won didWin: Bool,
+        duration: Duration,
+        date: Date = .now,
+        countsForBestTimes: Bool = true
+    ) -> Int? {
         played += 1
         guard didWin else {
             currentStreak = 0
@@ -50,6 +57,7 @@ public struct DifficultyStatistics: Hashable, Sendable, Codable {
         won += 1
         currentStreak += 1
         bestStreak = max(bestStreak, currentStreak)
+        guard countsForBestTimes else { return nil }
         // Ties go after existing entries, so an earlier equal time keeps its rank.
         let rank = bestTimes.firstIndex { $0.duration > duration } ?? bestTimes.count
         guard rank < Self.maxBestTimes else { return nil }
@@ -72,10 +80,17 @@ public struct Statistics: Hashable, Sendable, Codable {
         byDifficulty[difficulty] ?? DifficultyStatistics()
     }
 
-    /// Records a finished game. Returns its best-time rank, as ``DifficultyStatistics/record(won:duration:date:)`` does.
+    /// Records a finished game. Returns its best-time rank, as ``DifficultyStatistics/record(won:duration:date:countsForBestTimes:)`` does.
     @discardableResult
-    public mutating func record(_ difficulty: Difficulty, won: Bool, duration: Duration, date: Date = .now) -> Int? {
-        byDifficulty[difficulty, default: DifficultyStatistics()].record(won: won, duration: duration, date: date)
+    public mutating func record(
+        _ difficulty: Difficulty,
+        won: Bool,
+        duration: Duration,
+        date: Date = .now,
+        countsForBestTimes: Bool = true
+    ) -> Int? {
+        byDifficulty[difficulty, default: DifficultyStatistics()]
+            .record(won: won, duration: duration, date: date, countsForBestTimes: countsForBestTimes)
     }
 
     public mutating func reset(_ difficulty: Difficulty) {
