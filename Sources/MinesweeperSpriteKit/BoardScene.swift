@@ -27,6 +27,7 @@ public final class BoardScene: SKScene {
             guard theme != oldValue else { return }
             backgroundColor = theme.background.skColor
             rebuildTextures()
+            layoutCursor()
         }
     }
 
@@ -44,9 +45,15 @@ public final class BoardScene: SKScene {
         didSet { layoutBoard() }
     }
 
-    /// Whether game-over tiles appear one ring at a time instead of all at once.
-    /// Turn off to respect Reduce Motion.
-    public var animatesGameOver = true
+    /// Whether reveals cascade, mines explode and wins throw confetti.
+    /// Turn off to respect Reduce Motion: every change then shows at once.
+    public var animatesEffects = true
+
+    /// Delay between flood-fill waves when cells open.
+    public var revealWaveDelay: TimeInterval = 0.012
+
+    /// Longest time a reveal cascade may take, in seconds.
+    public var revealDuration: TimeInterval = 0.45
 
     /// Longest time the game-over sequence may take, in seconds.
     public var gameOverDuration: TimeInterval = 1.2
@@ -56,6 +63,23 @@ public final class BoardScene: SKScene {
         didSet { layoutBoard() }
     }
 
+    /// Whether a wide board may be shown on its side in a tall view (and the other way round)
+    /// when that gives bigger cells. Columns then run down the screen.
+    public var allowsTransposition = false {
+        didSet { layoutBoard() }
+    }
+
+    /// Whether the board is currently shown on its side.
+    public private(set) var isTransposed = false
+
+    /// Zoom relative to the fitted size: 1 fits the board in the view.
+    public private(set) var zoom: CGFloat = 1
+
+    public var maximumZoom: CGFloat = 4
+
+    /// Largest cell size zooming can reach, in points.
+    public var maximumZoomedCellSize: CGFloat = 96
+
     /// Current cell edge length, in points.
     public private(set) var cellSize: CGFloat = 0
 
@@ -64,9 +88,19 @@ public final class BoardScene: SKScene {
 
     private let boardNode = SKNode()
 
+    private let cameraNode = SKCameraNode()
+
+    /// Camera scale applied during a pinch, before the zoom is baked into the cell size.
+    private var gestureScale: CGFloat = 1
+
     private var cellNodes: [CellNode] = []
 
     private var factory: TileTextureFactory?
+
+    /// The keyboard and accessibility cursor, if it has been used. See `BoardScene+Cursor.swift`.
+    public internal(set) var cursor: Coordinate?
+
+    let cursorNode = SKShapeNode()
 
     /// The press in progress, if any. See `BoardScene+Press.swift`.
     var press: Press?
@@ -78,13 +112,17 @@ public final class BoardScene: SKScene {
     var isLeftMouseDown = false
     var isRightMouseDown = false
     var isControlClick = false
-    var otherMouseMonitor: Any?
+    var eventMonitor: Any?
     #endif
 
     #if os(iOS)
     var trackedTouch: UITouch?
     var touchStart: CGPoint = .zero
     var longPressFired = false
+    /// Whether the tracked finger is panning a board larger than the screen.
+    var isPanningTouch = false
+    var lastTouchLocationInView: CGPoint = .zero
+    var pinchRecognizer: UIPinchGestureRecognizer?
     #endif
 
     public init(game: Game, theme: Theme = .light) {
@@ -96,6 +134,13 @@ public final class BoardScene: SKScene {
         backgroundColor = theme.background.skColor
         boardNode.name = "board"
         addChild(boardNode)
+        cameraNode.name = "camera"
+        addChild(cameraNode)
+        cursorNode.name = "cursor"
+        cursorNode.zPosition = 10
+        cursorNode.isHidden = true
+        addChild(cursorNode)
+        camera = cameraNode
         buildCellNodes()
     }
 
@@ -107,7 +152,10 @@ public final class BoardScene: SKScene {
     // MARK: - Showing a game
 
     /// Shows a new state of the game, updating only the cells whose tile changed.
-    public func show(_ game: Game) {
+    ///
+    /// Pass the events that led to it to animate them: revealed cells cascade, an explosion goes off,
+    /// or confetti falls.
+    public func show(_ game: Game, events: [GameEvent] = []) {
         let resized = game.difficulty.width != self.game.difficulty.width
             || game.difficulty.height != self.game.difficulty.height
         let justEnded = !self.game.isOver && game.isOver
@@ -117,10 +165,33 @@ public final class BoardScene: SKScene {
         }
         if resized {
             buildCellNodes()
+            cursor = nil
+            zoom = 1
+            cameraNode.position = .zero
             layoutBoard()
         } else {
-            refreshTiles(gameOverOrigin: justEnded && animatesGameOver ? gameOverOrigin : nil)
+            refreshTiles(
+                revealDelays: animatesEffects ? revealDelays(for: events) : [:],
+                gameOverOrigin: justEnded && animatesEffects ? gameOverOrigin : nil
+            )
+            if animatesEffects {
+                playEffects(for: events)
+            }
         }
+    }
+
+    /// When each newly revealed cell should appear: one wave after another, fitting in ``revealDuration``.
+    private func revealDelays(for events: [GameEvent]) -> [Coordinate: TimeInterval] {
+        var delays: [Coordinate: TimeInterval] = [:]
+        for case let .revealed(waves) in events where waves.count > 1 {
+            let step = min(revealWaveDelay, revealDuration / Double(waves.count))
+            for (index, wave) in waves.enumerated() {
+                for coordinate in wave {
+                    delays[coordinate] = Double(index) * step
+                }
+            }
+        }
+        return delays
     }
 
     /// Where the game-over sequence spreads from: the mine that went off, or the board's centre on a win.
@@ -147,22 +218,30 @@ public final class BoardScene: SKScene {
 
     // MARK: - Geometry
 
-    /// The board's size in points at the current cell size.
+    /// Columns and rows as shown on screen, after any transposition.
+    public var displayColumns: Int { isTransposed ? game.difficulty.height : game.difficulty.width }
+
+    public var displayRows: Int { isTransposed ? game.difficulty.width : game.difficulty.height }
+
+    /// The board's size in points at the current cell size, as shown on screen.
     public var boardSize: CGSize {
-        CGSize(
-            width: CGFloat(game.difficulty.width) * cellSize,
-            height: CGFloat(game.difficulty.height) * cellSize
-        )
+        CGSize(width: CGFloat(displayColumns) * cellSize, height: CGFloat(displayRows) * cellSize)
+    }
+
+    /// Where a cell is drawn: its column and row on screen.
+    public func displayPosition(of coordinate: Coordinate) -> (column: Int, row: Int) {
+        isTransposed ? (coordinate.y, coordinate.x) : (coordinate.x, coordinate.y)
+    }
+
+    /// The cell drawn at a screen column and row.
+    public func coordinate(column: Int, row: Int) -> Coordinate {
+        isTransposed ? Coordinate(x: row, y: column) : Coordinate(x: column, y: row)
     }
 
     /// Centre of a cell in scene coordinates. Row 0 is at the top.
     public func position(of coordinate: Coordinate) -> CGPoint {
-        let board = boardSize
-        let local = CGPoint(
-            x: -board.width / 2 + (CGFloat(coordinate.x) + 0.5) * cellSize,
-            y: board.height / 2 - (CGFloat(coordinate.y) + 0.5) * cellSize
-        )
-        return convert(local, from: boardNode)
+        let (column, row) = displayPosition(of: coordinate)
+        return localPosition(column: column, row: row)
     }
 
     /// The cell under a point in scene coordinates, or `nil` if the point is off the board.
@@ -170,10 +249,105 @@ public final class BoardScene: SKScene {
         guard cellSize > 0 else { return nil }
         let local = convert(point, to: boardNode)
         let board = boardSize
-        let x = Int(((local.x + board.width / 2) / cellSize).rounded(.down))
-        let y = Int(((board.height / 2 - local.y) / cellSize).rounded(.down))
-        let coordinate = Coordinate(x: x, y: y)
-        return game.board.contains(coordinate) ? coordinate : nil
+        let column = Int(((local.x + board.width / 2) / cellSize).rounded(.down))
+        let row = Int(((board.height / 2 - local.y) / cellSize).rounded(.down))
+        guard (0 ..< displayColumns).contains(column), (0 ..< displayRows).contains(row) else { return nil }
+        return coordinate(column: column, row: row)
+    }
+
+    private func localPosition(column: Int, row: Int) -> CGPoint {
+        let board = boardSize
+        return CGPoint(
+            x: -board.width / 2 + (CGFloat(column) + 0.5) * cellSize,
+            y: board.height / 2 - (CGFloat(row) + 0.5) * cellSize
+        )
+    }
+
+    // MARK: - Zoom and pan
+
+    /// Whether the board is larger than the view, so it can be panned.
+    public var isScrollable: Bool {
+        let board = boardSize
+        return board.width + boardInset * 2 > size.width + 0.5 || board.height + boardInset * 2 > size.height + 0.5
+    }
+
+    /// The centre of the visible area, in board coordinates. `.zero` is the board's centre.
+    public var visibleCenter: CGPoint { cameraNode.position }
+
+    /// Moves the view over the board by `delta`, in view points. Positive x shows more of the right side.
+    public func pan(by delta: CGVector) {
+        cameraNode.position.x += delta.dx * cameraNode.xScale
+        cameraNode.position.y += delta.dy * cameraNode.yScale
+        clampCamera()
+    }
+
+    /// Multiplies the zoom by `factor`, keeping `anchor` (a scene point) still when given.
+    public func zoom(by factor: CGFloat, anchor: CGPoint? = nil) {
+        setZoom(zoom * factor, anchor: anchor)
+    }
+
+    /// Returns to the fitted size, centred.
+    public func resetZoom() {
+        cameraNode.position = .zero
+        setZoom(1, anchor: nil)
+    }
+
+    /// Shows a pinch in progress by scaling the camera. Call ``endZoomGesture()`` to make it sharp.
+    public func updateZoomGesture(scale: CGFloat) {
+        let minimum = 1 / zoom
+        let maximum = maximumZoom / zoom
+        gestureScale = min(max(scale, minimum), maximum)
+        cameraNode.setScale(1 / gestureScale)
+    }
+
+    /// Bakes the pinch into the cell size, so tiles are redrawn at full resolution.
+    public func endZoomGesture() {
+        let scale = gestureScale
+        gestureScale = 1
+        cameraNode.setScale(1)
+        setZoom(zoom * scale, anchor: nil)
+    }
+
+    /// Pans as little as needed for a cell to be fully visible.
+    public func scrollToVisible(_ coordinate: Coordinate) {
+        guard isScrollable else { return }
+        let point = position(of: coordinate)
+        let halfWidth = size.width / 2 - cellSize
+        let halfHeight = size.height / 2 - cellSize
+        var center = cameraNode.position
+        center.x = min(max(center.x, point.x - halfWidth), point.x + halfWidth)
+        center.y = min(max(center.y, point.y - halfHeight), point.y + halfHeight)
+        cameraNode.position = center
+        clampCamera()
+    }
+
+    private func setZoom(_ newZoom: CGFloat, anchor: CGPoint?) {
+        let clamped = min(max(newZoom, 1), maximumZoom)
+        let oldCellSize = cellSize
+        zoom = clamped
+        layoutBoard()
+        guard oldCellSize > 0, cellSize != oldCellSize else { return }
+        // Keep the anchor (or the view centre) over the same part of the board.
+        let ratio = cellSize / oldCellSize
+        let fixed = anchor ?? cameraNode.position
+        cameraNode.position = CGPoint(
+            x: fixed.x * ratio - (fixed.x - cameraNode.position.x),
+            y: fixed.y * ratio - (fixed.y - cameraNode.position.y)
+        )
+        clampCamera()
+    }
+
+    /// Keeps the board covering the view where it is larger, and centred where it is smaller.
+    private func clampCamera() {
+        let board = boardSize
+        let scale = cameraNode.xScale
+        let visible = CGSize(width: size.width * scale, height: size.height * scale)
+        let slackX = max(0, (board.width + boardInset * 2 - visible.width) / 2)
+        let slackY = max(0, (board.height + boardInset * 2 - visible.height) / 2)
+        cameraNode.position = CGPoint(
+            x: min(max(cameraNode.position.x, -slackX), slackX),
+            y: min(max(cameraNode.position.y, -slackY), slackY)
+        )
     }
 
     // MARK: - Scene lifecycle
@@ -182,9 +356,10 @@ public final class BoardScene: SKScene {
         super.didMove(to: view)
         #if canImport(UIKit)
         displayScale = view.traitCollection.displayScale
+        installPinchRecognizer(in: view)
         #elseif canImport(AppKit)
         displayScale = view.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
-        startMonitoringOtherMouse(in: view)
+        startMonitoringEvents(in: view)
         #endif
         rebuildTextures()
     }
@@ -193,7 +368,9 @@ public final class BoardScene: SKScene {
         super.willMove(from: view)
         cancelPress()
         #if os(macOS)
-        stopMonitoringOtherMouse()
+        stopMonitoringEvents()
+        #elseif os(iOS)
+        removePinchRecognizer(from: view)
         #endif
     }
 
@@ -213,31 +390,42 @@ public final class BoardScene: SKScene {
         }
     }
 
-    /// Picks a cell size that fits the view and places every cell.
-    private func layoutBoard() {
-        guard size.width > 0, size.height > 0 else { return }
+    /// The largest whole-point cell size that fits a board of `columns` × `rows` in the view.
+    private func fittedCellSize(columns: Int, rows: Int) -> CGFloat {
         let available = CGSize(
             width: max(0, size.width - boardInset * 2),
             height: max(0, size.height - boardInset * 2)
         )
-        let fit = min(
-            available.width / CGFloat(game.difficulty.width),
-            available.height / CGFloat(game.difficulty.height)
-        )
-        let newCellSize = max(minimumCellSize, min(maximumCellSize, fit.rounded(.down)))
+        return min(available.width / CGFloat(columns), available.height / CGFloat(rows)).rounded(.down)
+    }
+
+    /// Picks the orientation and cell size, then places every cell.
+    private func layoutBoard() {
+        guard size.width > 0, size.height > 0 else { return }
+        let width = game.difficulty.width
+        let height = game.difficulty.height
+        if allowsTransposition, width != height {
+            let normal = fittedCellSize(columns: width, rows: height)
+            let sideways = fittedCellSize(columns: height, rows: width)
+            // Only turn the board when it clearly helps, so it doesn't flip back and forth.
+            isTransposed = isTransposed ? sideways >= normal : sideways > normal * 1.15
+        } else {
+            isTransposed = false
+        }
+        let fit = max(minimumCellSize, min(maximumCellSize, fittedCellSize(columns: displayColumns, rows: displayRows)))
+        let newCellSize = min(max((fit * zoom).rounded(.down), minimumCellSize), max(fit, maximumZoomedCellSize))
         if newCellSize != cellSize || factory == nil {
             cellSize = newCellSize
             rebuildTextures()
         }
-        let board = boardSize
         let tileSize = CGSize(width: cellSize, height: cellSize)
         for node in cellNodes {
+            let (column, row) = displayPosition(of: node.coordinate)
             node.size = tileSize
-            node.position = CGPoint(
-                x: -board.width / 2 + (CGFloat(node.coordinate.x) + 0.5) * cellSize,
-                y: board.height / 2 - (CGFloat(node.coordinate.y) + 0.5) * cellSize
-            )
+            node.position = localPosition(column: column, row: row)
         }
+        clampCamera()
+        layoutCursor()
     }
 
     private func rebuildTextures() {
@@ -256,7 +444,11 @@ public final class BoardScene: SKScene {
     /// Updates every cell whose tile changed.
     ///
     /// With a `gameOverOrigin`, mines, wrong flags and automatic flags appear in rings spreading from it.
-    private func refreshTiles(force: Bool = false, gameOverOrigin origin: Coordinate? = nil) {
+    private func refreshTiles(
+        force: Bool = false,
+        revealDelays: [Coordinate: TimeInterval] = [:],
+        gameOverOrigin origin: Coordinate? = nil
+    ) {
         guard let factory else { return }
         let step = origin.map { gameOverStep(from: $0) } ?? 0
         for node in cellNodes {
@@ -266,10 +458,15 @@ public final class BoardScene: SKScene {
             }
             guard force || tile != node.tile || node.texture == nil else { continue }
             var delay: TimeInterval = 0
+            var pop = false
+            if let revealDelay = revealDelays[node.coordinate] {
+                delay = revealDelay
+                pop = true
+            }
             if let origin, [.mine, .wrongFlag, .flag].contains(tile) {
                 delay = TimeInterval(Self.ringDistance(origin, node.coordinate)) * step
             }
-            node.show(tile, using: factory, after: delay)
+            node.show(tile, using: factory, after: delay, pop: pop)
         }
     }
 
