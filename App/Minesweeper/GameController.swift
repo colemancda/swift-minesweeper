@@ -42,7 +42,30 @@ final class GameController {
     /// Whether a mouse button or finger is held on the board.
     private(set) var isPressing = false
 
+    /// The statistics shown: this device's, combined with other devices' when iCloud sync is on.
     private(set) var statistics: Statistics
+
+    /// This device's own results, kept in the local statistics file.
+    @ObservationIgnored
+    private var ownStatistics: Statistics
+
+    /// Whether statistics are shared with the player's other devices through iCloud.
+    var syncsStatistics = true {
+        didSet {
+            guard syncsStatistics != oldValue else { return }
+            if syncsStatistics { publishStatistics() }
+            refreshStatistics()
+        }
+    }
+
+    /// Whether winning times are posted to Game Center leaderboards.
+    var submitsScores = true
+
+    @ObservationIgnored
+    let gameCenter = GameCenter()
+
+    @ObservationIgnored
+    private let cloud: CloudStatistics?
 
     /// How the most recent game ended, until a new one starts.
     private(set) var lastResult: GameResult?
@@ -98,10 +121,12 @@ final class GameController {
     /// - Parameters:
     ///   - statisticsFile: Where results are saved. `nil` keeps them in memory only, for previews.
     ///   - savedGameFile: Where an unfinished game is kept between launches. `nil` turns this off.
+    ///   - usesCloud: Whether to share statistics through iCloud. Off for previews.
     init(
         difficulty: Difficulty = .beginner,
         statisticsFile: StatisticsFile? = try? .standard(),
-        savedGameFile: SavedGameFile? = try? .standard()
+        savedGameFile: SavedGameFile? = try? .standard(),
+        usesCloud: Bool = true
     ) {
         // Pick up an unfinished game from the last launch, paused so the clock doesn't run unseen.
         let saved = (try? savedGameFile?.load()).flatMap { $0 }.flatMap { $0.game.state == .playing ? $0 : nil }
@@ -110,15 +135,21 @@ final class GameController {
         self.scene = BoardScene(game: game)
         self.statisticsFile = statisticsFile
         self.savedGameFile = savedGameFile
+        self.cloud = usesCloud ? CloudStatistics() : nil
+        let own: Statistics
         do {
-            statistics = try statisticsFile?.load() ?? Statistics()
+            own = try statisticsFile?.load() ?? Statistics()
         } catch {
             // Keep the unreadable file untouched; it is only replaced once a new result is saved.
-            statistics = Statistics()
+            own = Statistics()
             Logger(subsystem: "com.colemancda.Minesweeper", category: "Statistics")
                 .error("Could not load statistics: \(error.localizedDescription, privacy: .public)")
         }
+        ownStatistics = own
+        statistics = own
         scene.boardDelegate = self
+        cloud?.onChange = { [weak self] in self?.refreshStatistics() }
+        refreshStatistics()
         if let saved {
             clock.add(saved.elapsed)
             isReplay = saved.isReplay
@@ -167,8 +198,10 @@ final class GameController {
         do {
             if game.state == .playing {
                 try savedGameFile.save(SavedGame(game: game, elapsed: clock.elapsed(), isReplay: isReplay, hintsUsed: hintsUsed))
+                logger.debug("Saved the game in progress")
             } else {
                 try savedGameFile.delete()
+                logger.debug("No game in progress; removed any saved game")
             }
         } catch {
             logger.error("Could not save the game: \(error.localizedDescription, privacy: .public)")
@@ -183,12 +216,27 @@ final class GameController {
     }
 
     /// Clears the results for one difficulty.
+    /// Clears the results for one difficulty, on every device when iCloud sync is on.
     func resetStatistics(for difficulty: Difficulty) {
-        statistics.reset(difficulty)
+        ownStatistics.reset(difficulty)
+        if syncsStatistics {
+            cloud?.resetOtherDevices(difficulty)
+        }
         if lastResult?.difficulty == difficulty {
             lastResult = nil
         }
         saveStatistics()
+        publishStatistics()
+        refreshStatistics()
+    }
+
+    /// Recombines the shown statistics, for example after another device shared new results.
+    func refreshStatistics() {
+        if syncsStatistics, let cloud {
+            statistics = .combining([ownStatistics] + cloud.otherDevices())
+        } else {
+            statistics = ownStatistics
+        }
     }
 
     // MARK: - Cursor and zoom
@@ -300,13 +348,17 @@ final class GameController {
         let won = game.state == .won
         let duration = clock.elapsed()
         let date = Date.now
-        let rank = statistics.record(
-            game.difficulty,
-            won: won,
-            duration: duration,
-            date: date,
-            countsForBestTimes: !isReplay
-        )
+        ownStatistics.record(game.difficulty, won: won, duration: duration, date: date, countsForBestTimes: !isReplay)
+        saveStatistics()
+        publishStatistics()
+        refreshStatistics()
+        // The rank among all devices' times, as shown in the statistics view.
+        let rank = won && !isReplay
+            ? statistics[game.difficulty].bestTimes.firstIndex { $0.date == date && $0.duration == duration }
+            : nil
+        if won, !isReplay, hintsUsed == 0, submitsScores {
+            gameCenter.submit(duration, for: game.difficulty)
+        }
         lastResult = GameResult(
             difficulty: game.difficulty,
             won: won,
@@ -316,14 +368,18 @@ final class GameController {
             isReplay: isReplay,
             hintsUsed: hintsUsed
         )
-        saveStatistics()
         saveSession()
+    }
+
+    private func publishStatistics() {
+        guard syncsStatistics else { return }
+        cloud?.publish(ownStatistics)
     }
 
     private func saveStatistics() {
         guard let statisticsFile else { return }
         do {
-            try statisticsFile.save(statistics)
+            try statisticsFile.save(ownStatistics)
         } catch {
             logger.error("Could not save statistics: \(error.localizedDescription, privacy: .public)")
         }
