@@ -1,3 +1,4 @@
+import Foundation
 import CoreGraphics
 import Testing
 @testable import MinesweeperSpriteKit
@@ -56,5 +57,26 @@ import Testing
         let a = try #require(SnapshotRenderer.image(of: builtIn.texture(for: .mine), in: builtIn.sheet))
         let b = try #require(SnapshotRenderer.image(of: custom.texture(for: .mine), in: custom.sheet))
         #expect(SnapshotRenderer.pixelData(a) != SnapshotRenderer.pixelData(b))
+    }
+}
+
+@MainActor
+@Suite struct TileBackgroundTests {
+
+    /// Marked tiles sit on the same raised background as plain hidden tiles, at every size.
+    @Test(arguments: [CGFloat(16), 17, 18, 20, 24, 32, 48])
+    func markedTilesKeepTheHiddenBackground(pointSize: CGFloat) throws {
+        let factory = TileTextureFactory(theme: .light, pointSize: pointSize, scale: 3)
+        let hidden = try #require(SnapshotRenderer.image(of: factory.texture(for: .hidden), in: factory.sheet))
+        let hiddenCorner = SnapshotRenderer.pixel(hidden, x: 4, y: hidden.height - 5)
+        for tile in [Tile.flag, .question] {
+            let image = try #require(SnapshotRenderer.image(of: factory.texture(for: tile), in: factory.sheet))
+            let corner = SnapshotRenderer.pixel(image, x: 4, y: image.height - 5)
+            // Allow for anti-aliasing noise of a unit or two per channel.
+            #expect(zip(corner, hiddenCorner).allSatisfy { abs(Int($0) - Int($1)) <= 2 }, "\(tile) at \(pointSize)pt: \(corner) vs \(hiddenCorner)")
+        }
+        if let path = ProcessInfo.processInfo.environment["MINESWEEPER_SNAPSHOT_DIR"] {
+            try SnapshotRenderer.writePNG(factory.sheet, to: URL(fileURLWithPath: path).appending(path: "sheet-\(Int(pointSize))pt@3x.png"))
+        }
     }
 }
