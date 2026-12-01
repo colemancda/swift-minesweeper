@@ -82,6 +82,9 @@ public struct Theme: Hashable, Sendable {
 
     public var question: ThemeColor
 
+    /// The keyboard cursor ring.
+    public var cursor: ThemeColor
+
     public func numberColor(_ number: Int) -> ThemeColor {
         numbers[(number - 1) % numbers.count]
     }
@@ -114,7 +117,8 @@ public extension Theme {
         mineHighlight: ThemeColor(hex: 0xFFFFFF, alpha: 0.6),
         detonatedBackground: ThemeColor(hex: 0xF87171),
         wrongMark: ThemeColor(hex: 0xDC2626),
-        question: ThemeColor(hex: 0x334155)
+        question: ThemeColor(hex: 0x334155),
+        cursor: ThemeColor(hex: 0x0A84FF)
     )
 
     static let dark = Theme(
@@ -142,6 +146,7 @@ public extension Theme {
         mineHighlight: ThemeColor(hex: 0xFFFFFF, alpha: 0.85),
         detonatedBackground: ThemeColor(hex: 0xB91C1C),
         wrongMark: ThemeColor(hex: 0xF87171),
-        question: ThemeColor(hex: 0xE2E8F0)
+        question: ThemeColor(hex: 0xE2E8F0),
+        cursor: ThemeColor(hex: 0x64D2FF)
     )
 }
