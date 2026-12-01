@@ -18,6 +18,18 @@ struct GameCommands: Commands {
                 .keyboardShortcut("n")
                 .disabled(controller == nil)
         }
+        CommandGroup(before: .toolbar) {
+            Button("Zoom In") { controller?.zoomIn() }
+                .keyboardShortcut("+")
+                .disabled(controller == nil)
+            Button("Zoom Out") { controller?.zoomOut() }
+                .keyboardShortcut("-")
+                .disabled(controller == nil)
+            Button("Fit Board") { controller?.resetZoom() }
+                .keyboardShortcut("0")
+                .disabled(controller == nil)
+            Divider()
+        }
         CommandMenu("Game") {
             Button("Restart This Board") { controller?.restart() }
                 .keyboardShortcut("r")
