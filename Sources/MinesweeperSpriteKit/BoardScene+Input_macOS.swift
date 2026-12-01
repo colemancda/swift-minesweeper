@@ -55,41 +55,63 @@ extension BoardScene {
         }
     }
 
-    // MARK: - Middle button
+    // MARK: - Scrolling and zooming
 
-    // SKView does not forward middle-button events to its scene, so a local event monitor
-    // picks them up while the scene is in a view.
+    /// Two-finger scrolling or the scroll wheel pans a board larger than the window.
+    override public func scrollWheel(with event: NSEvent) {
+        let multiplier: CGFloat = event.hasPreciseScrollingDeltas ? 1 : 10
+        pan(by: CGVector(dx: -event.scrollingDeltaX * multiplier, dy: event.scrollingDeltaY * multiplier))
+    }
 
-    /// Starts watching for middle-button events in `view`'s window.
-    func startMonitoringOtherMouse(in view: SKView) {
-        stopMonitoringOtherMouse()
-        otherMouseMonitor = NSEvent.addLocalMonitorForEvents(
-            matching: [.otherMouseDown, .otherMouseDragged, .otherMouseUp]
+    /// Pinching on a trackpad zooms around the pointer.
+    override public func magnify(with event: NSEvent) {
+        zoom(by: 1 + event.magnification, anchor: event.location(in: self))
+    }
+
+    // MARK: - Event monitor
+
+    // SKView does not forward middle-button, scroll or magnify events to its scene, so a local
+    // event monitor picks them up while the scene is in a view.
+
+    /// Starts watching for middle-button, scroll and magnify events in `view`'s window.
+    func startMonitoringEvents(in view: SKView) {
+        stopMonitoringEvents()
+        eventMonitor = NSEvent.addLocalMonitorForEvents(
+            matching: [.otherMouseDown, .otherMouseDragged, .otherMouseUp, .scrollWheel, .magnify]
         ) { [weak self, weak view] event in
             // Local monitors run on the main thread.
             nonisolated(unsafe) let event = event
             let handled = MainActor.assumeIsolated {
                 guard let self, let view else { return false }
-                return self.handleOtherMouse(event, in: view)
+                return self.handleMonitoredEvent(event, in: view)
             }
             return handled ? nil : event
         }
     }
 
-    func stopMonitoringOtherMouse() {
-        if let otherMouseMonitor {
-            NSEvent.removeMonitor(otherMouseMonitor)
+    func stopMonitoringEvents() {
+        if let eventMonitor {
+            NSEvent.removeMonitor(eventMonitor)
         }
-        otherMouseMonitor = nil
+        eventMonitor = nil
     }
 
-    /// Handles a middle-button event aimed at `view`. Returns whether the event was used.
-    func handleOtherMouse(_ event: NSEvent, in view: SKView) -> Bool {
+    /// Handles a monitored event aimed at `view`. Returns whether the event was used.
+    func handleMonitoredEvent(_ event: NSEvent, in view: SKView) -> Bool {
         guard let window = view.window, event.windowNumber == window.windowNumber else { return false }
         let point = convertPoint(fromView: view.convert(event.locationInWindow, from: nil))
+        let isInView = view.bounds.contains(view.convert(event.locationInWindow, from: nil))
         switch event.type {
+        case .scrollWheel:
+            guard isInView else { return false }
+            scrollWheel(with: event)
+            return true
+        case .magnify:
+            guard isInView else { return false }
+            magnify(with: event)
+            return true
         case .otherMouseDown:
-            guard view.bounds.contains(view.convert(event.locationInWindow, from: nil)) else { return false }
+            guard isInView else { return false }
             beginPress(.chord, at: point)
             return true
         case .otherMouseDragged:
