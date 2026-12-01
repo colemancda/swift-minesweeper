@@ -44,6 +44,13 @@ public final class BoardScene: SKScene {
         didSet { layoutBoard() }
     }
 
+    /// Whether game-over tiles appear one ring at a time instead of all at once.
+    /// Turn off to respect Reduce Motion.
+    public var animatesGameOver = true
+
+    /// Longest time the game-over sequence may take, in seconds.
+    public var gameOverDuration: TimeInterval = 1.2
+
     /// Margin around the board, in points.
     public var boardInset: CGFloat = 12 {
         didSet { layoutBoard() }
@@ -103,6 +110,7 @@ public final class BoardScene: SKScene {
     public func show(_ game: Game) {
         let resized = game.difficulty.width != self.game.difficulty.width
             || game.difficulty.height != self.game.difficulty.height
+        let justEnded = !self.game.isOver && game.isOver
         self.game = game
         if game.isOver {
             cancelPress()
@@ -111,8 +119,22 @@ public final class BoardScene: SKScene {
             buildCellNodes()
             layoutBoard()
         } else {
-            refreshTiles()
+            refreshTiles(gameOverOrigin: justEnded && animatesGameOver ? gameOverOrigin : nil)
         }
+    }
+
+    /// Where the game-over sequence spreads from: the mine that went off, or the board's centre on a win.
+    private var gameOverOrigin: Coordinate {
+        if case let .lost(detonated) = game.state {
+            return detonated
+        }
+        return Coordinate(x: game.difficulty.width / 2, y: game.difficulty.height / 2)
+    }
+
+    /// Whether a cell is still waiting to show its game-over tile.
+    func hasPendingTexture(at coordinate: Coordinate) -> Bool {
+        guard game.board.contains(coordinate) else { return false }
+        return cellNodes[game.board.index(of: coordinate)].hasPendingTexture
     }
 
     /// The tile currently shown for a cell.
@@ -231,16 +253,40 @@ public final class BoardScene: SKScene {
         refreshTiles()
     }
 
-    private func refreshTiles(force: Bool = false) {
+    /// Updates every cell whose tile changed.
+    ///
+    /// With a `gameOverOrigin`, mines, wrong flags and automatic flags appear in rings spreading from it.
+    private func refreshTiles(force: Bool = false, gameOverOrigin origin: Coordinate? = nil) {
         guard let factory else { return }
+        let step = origin.map { gameOverStep(from: $0) } ?? 0
         for node in cellNodes {
             var tile = Tile(cell: game.board[node.coordinate], at: node.coordinate, state: game.state)
             if pressedCells.contains(node.coordinate), tile == .hidden || tile == .question {
                 tile = .pressed
             }
-            if force || tile != node.tile || node.texture == nil {
-                node.show(tile, using: factory)
+            guard force || tile != node.tile || node.texture == nil else { continue }
+            var delay: TimeInterval = 0
+            if let origin, [.mine, .wrongFlag, .flag].contains(tile) {
+                delay = TimeInterval(Self.ringDistance(origin, node.coordinate)) * step
             }
+            node.show(tile, using: factory, after: delay)
         }
+    }
+
+    /// Delay between rings, so the whole sequence fits in ``gameOverDuration``.
+    private func gameOverStep(from origin: Coordinate) -> TimeInterval {
+        let corners = [
+            Coordinate(x: 0, y: 0),
+            Coordinate(x: game.difficulty.width - 1, y: 0),
+            Coordinate(x: 0, y: game.difficulty.height - 1),
+            Coordinate(x: game.difficulty.width - 1, y: game.difficulty.height - 1),
+        ]
+        let farthest = corners.map { Self.ringDistance(origin, $0) }.max() ?? 1
+        return min(0.04, gameOverDuration / Double(max(farthest, 1)))
+    }
+
+    /// Number of rings between two cells: the larger of the column and row distances.
+    private static func ringDistance(_ a: Coordinate, _ b: Coordinate) -> Int {
+        max(abs(a.x - b.x), abs(a.y - b.y))
     }
 }
