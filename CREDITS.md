@@ -18,8 +18,11 @@ Source files (SVG masters, 3D models, render files) live in `Design/` and are no
 
 ## Original artwork and sound
 
-The app icon is drawn by `Design/AppIcon/AppIconGenerator.swift`, and the sound effects are synthesised at run time
-by `App/Minesweeper/Audio/SoundEffects.swift`. Both are original to this project.
+The app icon is drawn by `Design/AppIcon/AppIconGenerator.swift`. The explosion and win sounds are synthesised at run
+time by `App/Minesweeper/Audio/SoundEffects.swift`. Both are original to this project.
+
+The reveal and flag sounds (`App/Minesweeper/Audio/Sounds/`) are from Kenney's UI Audio pack (click4 and click1,
+converted to WAV), released under CC0: <https://kenney.nl/assets/ui-audio>.
 
 ## Code-drawn artwork
 
