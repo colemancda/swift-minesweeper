@@ -132,7 +132,7 @@ import Testing
         _ = game.reveal(Coordinate(x: 8, y: 8))
         let scene = BoardScene(game: game)
         scene.size = CGSize(width: 600, height: 600)
-        scene.animatesGameOver = animates
+        scene.animatesEffects = animates
         scene.show(game)
         return (game, scene)
     }
