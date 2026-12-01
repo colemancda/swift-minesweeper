@@ -65,6 +65,12 @@ final class GameController {
         didSet { game.questionMarksEnabled = questionMarksEnabled }
     }
 
+    /// The keyboard and VoiceOver cursor, mirrored from the scene so views can observe it.
+    private(set) var cursor: Coordinate?
+
+    @ObservationIgnored
+    let sounds = SoundEffects()
+
     @ObservationIgnored
     let scene: BoardScene
 
@@ -120,6 +126,64 @@ final class GameController {
         saveStatistics()
     }
 
+    // MARK: - Cursor and zoom
+
+    /// Moves the cursor on screen, showing it in the middle of the board the first time.
+    func moveCursor(columns: Int, rows: Int) {
+        guard !isPaused else { return }
+        scene.moveCursor(columns: columns, rows: rows)
+        cursor = scene.cursor
+    }
+
+    /// Moves the cursor to the next or previous cell in reading order, wrapping between rows.
+    func stepCursor(forward: Bool) {
+        guard !isPaused else { return }
+        guard let current = scene.cursor else {
+            moveCursor(columns: 0, rows: 0)
+            return
+        }
+        let (column, row) = scene.displayPosition(of: current)
+        var index = row * scene.displayColumns + column + (forward ? 1 : -1)
+        index = min(max(index, 0), scene.displayColumns * scene.displayRows - 1)
+        scene.showCursor(at: scene.coordinate(column: index % scene.displayColumns, row: index / scene.displayColumns))
+        cursor = scene.cursor
+    }
+
+    func activateCursor(_ action: CursorAction) {
+        guard !isPaused else { return }
+        if scene.cursor == nil {
+            moveCursor(columns: 0, rows: 0)
+            return
+        }
+        scene.activateCursor(action)
+    }
+
+    func zoomIn() { scene.zoom(by: 1.25) }
+
+    func zoomOut() { scene.zoom(by: 0.8) }
+
+    func resetZoom() { scene.resetZoom() }
+
+    /// A spoken description of the cell under the cursor.
+    var cursorDescription: String? {
+        guard let cursor else { return nil }
+        let (column, row) = scene.displayPosition(of: cursor)
+        let position = String(localized: "Row \(row + 1), column \(column + 1)")
+        let state: String = switch scene.tile(at: cursor) ?? .hidden {
+        case .hidden, .pressed: String(localized: "hidden")
+        case .flag: String(localized: "flagged")
+        case .question: String(localized: "question mark")
+        case .revealed(0): String(localized: "empty")
+        case let .revealed(count): count == 1
+            ? String(localized: "1 mine nearby")
+            : String(localized: "\(Int(count)) mines nearby")
+        case .mine: String(localized: "mine")
+        case .detonated: String(localized: "exploded mine")
+        case .wrongFlag: String(localized: "wrong flag")
+        }
+        return "\(position): \(state)"
+    }
+
     func togglePause() {
         isPaused ? resume() : pause()
     }
@@ -151,6 +215,7 @@ final class GameController {
         isPaused = false
         scene.isPaused = false
         scene.show(game)
+        cursor = scene.cursor
     }
 
     /// Starts the clock on the first reveal, and stops it and records the result when the game ends.
@@ -206,9 +271,11 @@ extension GameController: BoardSceneDelegate {
         case let .secondary(coordinate): game.cycleMark(coordinate)
         case let .chord(coordinate): game.chord(coordinate)
         }
+        cursor = scene.cursor
         guard !events.isEmpty else { return }
         updateClock(from: oldState)
-        scene.show(game)
+        scene.show(game, events: events)
+        sounds.play(for: events)
     }
 
     func boardScene(_ scene: BoardScene, isPressingChanged isPressing: Bool) {
