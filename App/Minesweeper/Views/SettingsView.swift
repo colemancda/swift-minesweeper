@@ -18,6 +18,10 @@ struct SettingsView: View {
 
     @AppStorage(SettingsKey.noGuess) private var noGuess = false
 
+    @AppStorage(SettingsKey.iCloudStatistics) private var iCloudStatistics = true
+
+    @AppStorage(SettingsKey.gameCenter) private var gameCenter = true
+
     var body: some View {
         Form {
             Section {
@@ -34,6 +38,14 @@ struct SettingsView: View {
                 #if os(iOS)
                 Toggle("Haptics", isOn: $haptics)
                 #endif
+            }
+            Section {
+                Toggle("Sync statistics with iCloud", isOn: $iCloudStatistics)
+                Toggle("Post times to Game Center", isOn: $gameCenter)
+            } header: {
+                Text("Online")
+            } footer: {
+                Text("Times from replayed boards or games with hints are not posted.")
             }
             Section("Display") {
                 Picker("Timer", selection: $timerFormat) {
