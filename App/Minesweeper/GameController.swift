@@ -20,6 +20,9 @@ struct GameResult: Equatable {
 
     /// Whether the game replayed an earlier layout. Replays don't count towards best times.
     let isReplay: Bool
+
+    /// How many hints were used. Each one after the first reveal added ``GameController/hintPenalty``.
+    let hintsUsed: Int
 }
 
 /// Owns the current game, its clock, and the scene that draws it.
@@ -50,6 +53,15 @@ final class GameController {
     /// Whether the current game replays an earlier layout.
     private(set) var isReplay = false
 
+    /// Hints used in the current game.
+    private(set) var hintsUsed = 0
+
+    /// Time added for each hint taken after the first reveal.
+    static let hintPenalty: Duration = .seconds(10)
+
+    /// Whether new games are generated so they can be solved without guessing.
+    var noGuessEnabled = false
+
     /// Sheets the menus and toolbar can open.
     var isShowingCustomGame = false
 
@@ -78,14 +90,26 @@ final class GameController {
     private let statisticsFile: StatisticsFile?
 
     @ObservationIgnored
+    private let savedGameFile: SavedGameFile?
+
+    @ObservationIgnored
     private let logger = Logger(subsystem: "com.colemancda.Minesweeper", category: "Statistics")
 
-    /// - Parameter statisticsFile: Where results are saved. `nil` keeps them in memory only, for previews.
-    init(difficulty: Difficulty = .beginner, statisticsFile: StatisticsFile? = try? .standard()) {
-        let game = Game(difficulty: difficulty)
+    /// - Parameters:
+    ///   - statisticsFile: Where results are saved. `nil` keeps them in memory only, for previews.
+    ///   - savedGameFile: Where an unfinished game is kept between launches. `nil` turns this off.
+    init(
+        difficulty: Difficulty = .beginner,
+        statisticsFile: StatisticsFile? = try? .standard(),
+        savedGameFile: SavedGameFile? = try? .standard()
+    ) {
+        // Pick up an unfinished game from the last launch, paused so the clock doesn't run unseen.
+        let saved = (try? savedGameFile?.load()).flatMap { $0 }.flatMap { $0.game.state == .playing ? $0 : nil }
+        let game = saved?.game ?? Game(difficulty: difficulty)
         self.game = game
         self.scene = BoardScene(game: game)
         self.statisticsFile = statisticsFile
+        self.savedGameFile = savedGameFile
         do {
             statistics = try statisticsFile?.load() ?? Statistics()
         } catch {
@@ -95,6 +119,14 @@ final class GameController {
                 .error("Could not load statistics: \(error.localizedDescription, privacy: .public)")
         }
         scene.boardDelegate = self
+        if let saved {
+            clock.add(saved.elapsed)
+            isReplay = saved.isReplay
+            hintsUsed = saved.hintsUsed
+            questionMarksEnabled = saved.game.questionMarksEnabled
+            isPaused = true
+            scene.isPaused = true
+        }
     }
 
     var difficulty: Difficulty { game.difficulty }
@@ -106,8 +138,41 @@ final class GameController {
 
     /// Starts a new game with a new layout, optionally at another difficulty.
     func newGame(_ difficulty: Difficulty? = nil) {
-        replaceGame(with: Game(difficulty: difficulty ?? game.difficulty, questionMarksEnabled: questionMarksEnabled))
+        replaceGame(with: Game(
+            difficulty: difficulty ?? game.difficulty,
+            questionMarksEnabled: questionMarksEnabled,
+            noGuess: noGuessEnabled
+        ))
         isReplay = false
+    }
+
+    /// Points the cursor at a safe cell. After the first reveal each hint adds ``hintPenalty`` to the time.
+    func showHint() {
+        guard !isPaused, let hint = game.hint() else { return }
+        scene.showCursor(at: hint.coordinate)
+        cursor = scene.cursor
+        hintsUsed += 1
+        if game.state == .playing {
+            clock.add(Self.hintPenalty)
+        }
+    }
+
+    var canShowHint: Bool { !isPaused && !game.isOver }
+
+    // MARK: - Saving
+
+    /// Saves a game in progress so it survives the app quitting, or removes the save when there is none.
+    func saveSession() {
+        guard let savedGameFile else { return }
+        do {
+            if game.state == .playing {
+                try savedGameFile.save(SavedGame(game: game, elapsed: clock.elapsed(), isReplay: isReplay, hintsUsed: hintsUsed))
+            } else {
+                try savedGameFile.delete()
+            }
+        } catch {
+            logger.error("Could not save the game: \(error.localizedDescription, privacy: .public)")
+        }
     }
 
     /// Replays the current layout from the start. Best times aren't recorded for replays.
@@ -210,12 +275,14 @@ final class GameController {
         game = newGame
         game.questionMarksEnabled = questionMarksEnabled
         clock.reset()
+        hintsUsed = 0
         lastResult = nil
         isGameOverPanelDismissed = false
         isPaused = false
         scene.isPaused = false
         scene.show(game)
         cursor = scene.cursor
+        saveSession()
     }
 
     /// Starts the clock on the first reveal, and stops it and records the result when the game ends.
@@ -246,9 +313,11 @@ final class GameController {
             duration: duration,
             date: date,
             bestTimeRank: rank,
-            isReplay: isReplay
+            isReplay: isReplay,
+            hintsUsed: hintsUsed
         )
         saveStatistics()
+        saveSession()
     }
 
     private func saveStatistics() {
