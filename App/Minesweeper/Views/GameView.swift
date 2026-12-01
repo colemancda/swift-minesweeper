@@ -30,6 +30,10 @@ struct GameView: View {
 
     @AppStorage(SettingsKey.noGuess) private var noGuess = false
 
+    @AppStorage(SettingsKey.iCloudStatistics) private var iCloudStatistics = true
+
+    @AppStorage(SettingsKey.gameCenter) private var gameCenter = true
+
     var body: some View {
         content
             .sheet(isPresented: $controller.isShowingCustomGame) {
@@ -51,7 +55,11 @@ struct GameView: View {
                 StatisticsView(
                     statistics: controller.statistics,
                     current: controller.difficulty,
-                    highlight: controller.lastResult
+                    highlight: controller.lastResult,
+                    isSynced: controller.syncsStatistics,
+                    showLeaderboards: gameCenter && controller.gameCenter.isAuthenticated
+                        ? { controller.gameCenter.showLeaderboards(for: $0) }
+                        : nil
                 ) {
                     controller.resetStatistics(for: $0)
                 }
@@ -72,6 +80,13 @@ struct GameView: View {
             }
             .onChange(of: noGuess, initial: true) {
                 controller.noGuessEnabled = noGuess
+            }
+            .onChange(of: iCloudStatistics, initial: true) {
+                controller.syncsStatistics = iCloudStatistics
+            }
+            .onChange(of: gameCenter, initial: true) {
+                controller.submitsScores = gameCenter
+                if gameCenter { controller.gameCenter.authenticate() }
             }
             #if os(macOS)
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
