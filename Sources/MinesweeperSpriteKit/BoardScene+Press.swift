@@ -26,6 +26,7 @@ extension BoardScene {
 
     func beginPress(_ kind: Press.Kind, at point: CGPoint) {
         guard acceptsInput else { return }
+        hideCursor()
         let wasPressing = press != nil
         press = Press(kind: kind, coordinate: coordinate(at: point))
         updatePressedCells()
