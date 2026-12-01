@@ -9,12 +9,21 @@ let package = Package(
     ],
     products: [
         .library(name: "MinesweeperEngine", targets: ["MinesweeperEngine"]),
+        .library(name: "MinesweeperSpriteKit", targets: ["MinesweeperSpriteKit"]),
     ],
     targets: [
         .target(name: "MinesweeperEngine"),
+        .target(
+            name: "MinesweeperSpriteKit",
+            dependencies: ["MinesweeperEngine"]
+        ),
         .testTarget(
             name: "MinesweeperEngineTests",
             dependencies: ["MinesweeperEngine"]
+        ),
+        .testTarget(
+            name: "MinesweeperSpriteKitTests",
+            dependencies: ["MinesweeperSpriteKit"]
         ),
     ]
 )
