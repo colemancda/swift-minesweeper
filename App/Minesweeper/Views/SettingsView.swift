@@ -16,8 +16,17 @@ struct SettingsView: View {
 
     @AppStorage(SettingsKey.sound) private var sound = true
 
+    @AppStorage(SettingsKey.noGuess) private var noGuess = false
+
     var body: some View {
         Form {
+            Section {
+                Toggle("No-guess boards", isOn: $noGuess)
+            } header: {
+                Text("Boards")
+            } footer: {
+                Text("Every board can be solved by logic from the first click. Takes effect from the next game.")
+            }
             Section("Gameplay") {
                 Toggle("Question marks", isOn: $questionMarks)
                 Toggle("Pause when inactive", isOn: $autoPause)
