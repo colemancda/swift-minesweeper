@@ -3,18 +3,34 @@ import MinesweeperSpriteKit
 import SpriteKit
 import SwiftUI
 
-/// Shows the SpriteKit board. Input and the game controller arrive in the next milestone.
+/// The playable board with a simple status bar. The full header, menus and toolbar come in the next milestone.
 struct ContentView: View {
 
     @Environment(\.colorScheme) private var colorScheme
 
-    @State private var difficulty = Difficulty.beginner
-
-    @State private var scene = BoardScene(game: ContentView.sampleGame(.beginner))
+    @State private var controller = GameController()
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("Difficulty", selection: $difficulty) {
+            statusBar
+                .padding()
+            SpriteView(scene: controller.scene, options: [.ignoresSiblingOrder])
+                .ignoresSafeArea(edges: .bottom)
+        }
+        .background(Color(cgColor: theme.background.cgColor))
+        .frame(minWidth: 360, minHeight: 420)
+        .onAppear {
+            controller.scene.icons = .assetCatalog()
+            controller.scene.theme = theme
+        }
+        .onChange(of: colorScheme) {
+            controller.scene.theme = theme
+        }
+    }
+
+    private var statusBar: some View {
+        HStack(spacing: 16) {
+            Picker("Difficulty", selection: difficulty) {
                 ForEach(Difficulty.presets, id: \.self) { preset in
                     Text(preset.title).tag(preset)
                 }
@@ -22,33 +38,41 @@ struct ContentView: View {
             .pickerStyle(.segmented)
             .labelsHidden()
             .fixedSize()
-            .padding()
-            SpriteView(scene: scene, options: [.ignoresSiblingOrder])
-                .ignoresSafeArea(edges: .bottom)
+
+            Label("\(controller.game.minesRemaining)", systemImage: "flag.fill")
+                .monospacedDigit()
+                .accessibilityLabel("\(controller.game.minesRemaining) mines left")
+
+            Button {
+                controller.newGame()
+            } label: {
+                Image(systemName: statusSymbol)
+                    .font(.title2)
+                    .frame(width: 32, height: 32)
+            }
+            .buttonStyle(.borderless)
+            .help("New Game")
+            .accessibilityLabel("New Game")
         }
-        .background(Color(cgColor: theme.background.cgColor))
-        .frame(minWidth: 360, minHeight: 420)
-        .onAppear {
-            scene.icons = .assetCatalog()
-            scene.theme = theme
-        }
-        .onChange(of: colorScheme) {
-            scene.theme = theme
-        }
-        .onChange(of: difficulty) {
-            scene.show(Self.sampleGame(difficulty))
+    }
+
+    private var difficulty: Binding<Difficulty> {
+        Binding(
+            get: { controller.difficulty },
+            set: { controller.newGame($0) }
+        )
+    }
+
+    private var statusSymbol: String {
+        switch controller.game.state {
+        case .won: "trophy.fill"
+        case .lost: "xmark.octagon.fill"
+        case .ready, .playing: controller.isPressing ? "face.dashed" : "face.smiling"
         }
     }
 
     private var theme: Theme {
         colorScheme == .dark ? .dark : .light
-    }
-
-    /// A game with its centre cell revealed, so the board has something to show before input works.
-    private static func sampleGame(_ difficulty: Difficulty) -> Game {
-        var game = Game(difficulty: difficulty)
-        _ = game.reveal(Coordinate(x: difficulty.width / 2, y: difficulty.height / 2))
-        return game
     }
 }
 
