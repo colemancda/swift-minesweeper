@@ -16,12 +16,13 @@ enum SnapshotRenderer {
         let width = CGFloat(sheet.width)
         let height = CGFloat(sheet.height)
         // Unit rects start at the bottom left; image pixel rows start at the top.
+        // Round rather than take the integral rect, which can grow by a pixel from floating-point error.
         let rect = CGRect(
-            x: unit.minX * width,
-            y: (1 - unit.maxY) * height,
-            width: unit.width * width,
-            height: unit.height * height
-        ).integral
+            x: (unit.minX * width).rounded(),
+            y: ((1 - unit.maxY) * height).rounded(),
+            width: (unit.width * width).rounded(),
+            height: (unit.height * height).rounded()
+        )
         return sheet.cropping(to: rect)
     }
 
@@ -79,6 +80,13 @@ enum SnapshotRenderer {
             context?.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
         }
         return data
+    }
+
+    /// One RGBA pixel, with `y` counted from the top.
+    static func pixel(_ image: CGImage, x: Int, y: Int) -> [UInt8] {
+        let data = pixelData(image)
+        let offset = (y * image.width + x) * 4
+        return Array(data[offset ..< offset + 4])
     }
 
     static func distinctColorCount(_ image: CGImage) -> Int {
