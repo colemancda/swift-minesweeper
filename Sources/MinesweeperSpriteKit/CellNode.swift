@@ -26,15 +26,28 @@ public final class CellNode: SKSpriteNode {
     /// Shows `tile` using a texture from `factory`, optionally after a delay.
     ///
     /// ``tile`` changes at once, so the scene's state is always current; only the picture waits.
-    func show(_ tile: Tile, using factory: TileTextureFactory, after delay: TimeInterval = 0) {
+    /// - Parameter pop: Grows the cell back from slightly smaller when the texture changes.
+    func show(_ tile: Tile, using factory: TileTextureFactory, after delay: TimeInterval = 0, pop: Bool = false) {
         self.tile = tile
         removeAction(forKey: Self.delayedTextureKey)
+        setScale(1)
         let texture = factory.texture(for: tile)
-        guard delay > 0 else {
+        guard delay > 0 || pop else {
             self.texture = texture
             return
         }
-        run(.sequence([.wait(forDuration: delay), .setTexture(texture)]), withKey: Self.delayedTextureKey)
+        var steps: [SKAction] = []
+        if delay > 0 {
+            steps.append(.wait(forDuration: delay))
+        }
+        steps.append(.setTexture(texture))
+        if pop {
+            let grow = SKAction.scale(to: 1, duration: 0.14)
+            grow.timingMode = .easeOut
+            steps.append(.scale(to: 0.82, duration: 0))
+            steps.append(grow)
+        }
+        run(.sequence(steps), withKey: Self.delayedTextureKey)
     }
 
     /// Whether a delayed texture change is still waiting to be shown.
