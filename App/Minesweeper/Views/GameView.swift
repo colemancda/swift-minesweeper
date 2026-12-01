@@ -28,6 +28,8 @@ struct GameView: View {
 
     @AppStorage(SettingsKey.sound) private var sound = true
 
+    @AppStorage(SettingsKey.noGuess) private var noGuess = false
+
     var body: some View {
         content
             .sheet(isPresented: $controller.isShowingCustomGame) {
@@ -68,6 +70,14 @@ struct GameView: View {
             .onChange(of: sound, initial: true) {
                 controller.sounds.isEnabled = sound
             }
+            .onChange(of: noGuess, initial: true) {
+                controller.noGuessEnabled = noGuess
+            }
+            #if os(macOS)
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+                controller.saveSession()
+            }
+            #endif
             .onChange(of: controller.lastResult) {
                 announceResult()
             }
@@ -81,11 +91,17 @@ struct GameView: View {
                 controller.questionMarksEnabled = questionMarks
             }
             .onChange(of: scenePhase) {
-                if scenePhase != .active { autoPauseIfNeeded() }
+                if scenePhase != .active {
+                    autoPauseIfNeeded()
+                    controller.saveSession()
+                }
             }
             #if os(macOS)
             .onChange(of: controlActiveState) {
-                if controlActiveState == .inactive { autoPauseIfNeeded() }
+                if controlActiveState == .inactive {
+                    autoPauseIfNeeded()
+                    controller.saveSession()
+                }
             }
             #endif
             .sensoryFeedback(trigger: controller.game.flagCount) { _, _ in
@@ -216,6 +232,15 @@ struct GameView: View {
             }
             .disabled(!controller.canPause && !controller.isPaused)
             .help(controller.isPaused ? "Resume" : "Pause")
+        }
+        ToolbarItem(placement: .primaryAction) {
+            Button {
+                controller.showHint()
+            } label: {
+                Label("Hint", systemImage: "lightbulb")
+            }
+            .disabled(!controller.canShowHint)
+            .help("Show a safe cell (adds \(Int(GameController.hintPenalty.components.seconds)) seconds)")
         }
         ToolbarItem(placement: .primaryAction) {
             Button {
