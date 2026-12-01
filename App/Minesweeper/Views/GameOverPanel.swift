@@ -46,6 +46,13 @@ struct GameOverPanel: View {
                 Spacer()
             }
 
+            if result.hintsUsed > 0 {
+                Text(result.hintsUsed == 1 ? "1 hint used" : "\(result.hintsUsed) hints used")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
             if let rank = result.bestTimeRank {
                 Label(rank == 0 ? "New best time!" : "Best time #\(rank + 1)", systemImage: "star.fill")
                     .font(.headline)
@@ -82,11 +89,11 @@ struct GameOverPanel: View {
 #Preview {
     VStack {
         GameOverPanel(
-            result: GameResult(difficulty: .beginner, won: true, duration: .milliseconds(42_300), date: .now, bestTimeRank: 0, isReplay: false),
+            result: GameResult(difficulty: .beginner, won: true, duration: .milliseconds(42_300), date: .now, bestTimeRank: 0, isReplay: false, hintsUsed: 1),
             playAgain: {}, tryAgain: {}, showStatistics: {}, dismiss: {}
         )
         GameOverPanel(
-            result: GameResult(difficulty: .expert, won: false, duration: .seconds(135), date: .now, bestTimeRank: nil, isReplay: false),
+            result: GameResult(difficulty: .expert, won: false, duration: .seconds(135), date: .now, bestTimeRank: nil, isReplay: false, hintsUsed: 0),
             playAgain: {}, tryAgain: {}, showStatistics: {}, dismiss: {}
         )
     }
