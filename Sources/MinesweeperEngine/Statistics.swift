@@ -30,6 +30,10 @@ public struct DifficultyStatistics: Hashable, Sendable, Codable {
     /// Fastest wins, fastest first. At most ``maxBestTimes`` entries.
     public private(set) var bestTimes: [BestTime] = []
 
+    /// When the last game finished, used to tell which device's current streak is the latest.
+    /// `nil` in statistics saved before this was recorded.
+    public private(set) var lastPlayed: Date?
+
     public init() {}
 
     /// Share of played games that were won, from 0 to 1.
@@ -50,6 +54,7 @@ public struct DifficultyStatistics: Hashable, Sendable, Codable {
         countsForBestTimes: Bool = true
     ) -> Int? {
         played += 1
+        lastPlayed = max(lastPlayed ?? date, date)
         guard didWin else {
             currentStreak = 0
             return nil
@@ -66,6 +71,30 @@ public struct DifficultyStatistics: Hashable, Sendable, Codable {
             bestTimes.removeLast()
         }
         return rank
+    }
+}
+
+public extension DifficultyStatistics {
+
+    /// Results from several devices as one: games added up, best times merged, the best of the best
+    /// streaks, and the current streak of whichever device played last.
+    static func combining(_ parts: [DifficultyStatistics]) -> DifficultyStatistics {
+        var combined = DifficultyStatistics()
+        for part in parts {
+            combined.played += part.played
+            combined.won += part.won
+            combined.bestStreak = max(combined.bestStreak, part.bestStreak)
+        }
+        let latest = parts.max { ($0.lastPlayed ?? .distantPast) < ($1.lastPlayed ?? .distantPast) }
+        combined.currentStreak = latest?.currentStreak ?? 0
+        combined.lastPlayed = latest?.lastPlayed
+        // Earlier dates first among equal times, so ranks match the order they were set in.
+        combined.bestTimes = Array(
+            parts.flatMap(\.bestTimes)
+                .sorted { ($0.duration, $0.date) < ($1.duration, $1.date) }
+                .prefix(maxBestTimes)
+        )
+        return combined
     }
 }
 
@@ -99,5 +128,20 @@ public struct Statistics: Hashable, Sendable, Codable {
 
     public mutating func resetAll() {
         byDifficulty.removeAll()
+    }
+}
+
+public extension Statistics {
+
+    /// Results from several devices as one. See ``DifficultyStatistics/combining(_:)``.
+    static func combining(_ parts: [Statistics]) -> Statistics {
+        var combined = Statistics()
+        let difficulties = Set(parts.flatMap(\.byDifficulty.keys))
+        for difficulty in difficulties {
+            combined.byDifficulty[difficulty] = DifficultyStatistics.combining(
+                parts.compactMap { $0.byDifficulty[difficulty] }
+            )
+        }
+        return combined
     }
 }
