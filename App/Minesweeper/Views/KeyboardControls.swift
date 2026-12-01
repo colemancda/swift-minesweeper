@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Invisible buttons that give the board its keyboard shortcuts, so they work without keyboard focus.
 ///
-/// Arrow keys move the cursor, Space reveals, F or Shift-Space flags, and Return chords.
+/// Arrow keys move the cursor, Space reveals, F or Shift-Space flags, Return chords, and H shows a hint.
 /// On iPad they appear in the keyboard shortcut overlay.
 struct KeyboardControls: View {
 
@@ -26,6 +26,8 @@ struct KeyboardControls: View {
                 .keyboardShortcut(.space, modifiers: .shift)
             Button("Chord") { controller.activateCursor(.chord) }
                 .keyboardShortcut(.return, modifiers: [])
+            Button("Hint") { controller.showHint() }
+                .keyboardShortcut("h", modifiers: [])
         }
         // Return and Space belong to the game-over panel and pause screen while they are showing.
         .disabled(controller.game.isOver || controller.isPaused)
