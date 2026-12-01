@@ -74,4 +74,22 @@ extension Difficulty {
     var summary: String {
         "\(width) × \(height), \(mines) mines"
     }
+
+    /// The preset's name, or the size of a custom board.
+    var label: String {
+        switch self {
+        case .beginner: String(localized: "Beginner")
+        case .intermediate: String(localized: "Intermediate")
+        case .expert: String(localized: "Expert")
+        default: String(localized: "Custom \(width) × \(height), \(mines)")
+        }
+    }
+}
+
+extension Duration {
+
+    /// A finished game's time, to a tenth of a second: "0:42.3".
+    var resultText: String {
+        formatted(.time(pattern: .minuteSecond(padMinuteToLength: 1, fractionalSecondsLength: 1)))
+    }
 }
