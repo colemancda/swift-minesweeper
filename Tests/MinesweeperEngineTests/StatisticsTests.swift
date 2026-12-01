@@ -81,3 +81,63 @@ import Testing
         #expect(try JSONDecoder().decode(Statistics.self, from: data) == stats)
     }
 }
+
+@Suite struct CombinedStatisticsTests {
+
+    private let monday = Date(timeIntervalSince1970: 1_000_000)
+    private let tuesday = Date(timeIntervalSince1970: 1_086_400)
+
+    @Test func countsAddUpAndBestTimesMerge() {
+        var phone = Statistics()
+        phone.record(.beginner, won: true, duration: .seconds(30), date: monday)
+        phone.record(.beginner, won: false, duration: .seconds(5), date: monday)
+        var mac = Statistics()
+        mac.record(.beginner, won: true, duration: .seconds(20), date: tuesday)
+        mac.record(.expert, won: true, duration: .seconds(200), date: tuesday)
+
+        let combined = Statistics.combining([phone, mac])
+        #expect(combined[.beginner].played == 3)
+        #expect(combined[.beginner].won == 2)
+        #expect(combined[.beginner].bestTimes.map(\.duration) == [.seconds(20), .seconds(30)])
+        #expect(combined[.expert].played == 1)
+    }
+
+    @Test func currentStreakComesFromTheLatestDevice() {
+        var phone = DifficultyStatistics()
+        for _ in 0 ..< 4 { phone.record(won: true, duration: .seconds(9), date: monday) }
+        var mac = DifficultyStatistics()
+        mac.record(won: false, duration: .seconds(9), date: tuesday)
+
+        let combined = DifficultyStatistics.combining([phone, mac])
+        #expect(combined.currentStreak == 0, "the Mac played last and lost")
+        #expect(combined.bestStreak == 4)
+        #expect(combined.lastPlayed == tuesday)
+    }
+
+    @Test func bestTimesStayCapped() {
+        var a = DifficultyStatistics()
+        var b = DifficultyStatistics()
+        for second in 1 ... 10 {
+            a.record(won: true, duration: .seconds(second * 2), date: monday)
+            b.record(won: true, duration: .seconds(second * 2 + 1), date: tuesday)
+        }
+        let combined = DifficultyStatistics.combining([a, b])
+        #expect(combined.bestTimes.count == DifficultyStatistics.maxBestTimes)
+        #expect(combined.bestTimes.first?.duration == .seconds(2))
+        #expect(combined.bestTimes.last?.duration == .seconds(11))
+    }
+
+    @Test func combiningOneIsItself() {
+        var stats = Statistics()
+        stats.record(.intermediate, won: true, duration: .seconds(77), date: monday)
+        #expect(Statistics.combining([stats]) == stats)
+        #expect(Statistics.combining([]) == Statistics())
+    }
+
+    @Test func olderFilesWithoutLastPlayedStillLoad() throws {
+        let json = Data(#"{"played":2,"won":1,"currentStreak":1,"bestStreak":1,"bestTimes":[]}"#.utf8)
+        let stats = try JSONDecoder().decode(DifficultyStatistics.self, from: json)
+        #expect(stats.played == 2)
+        #expect(stats.lastPlayed == nil)
+    }
+}
