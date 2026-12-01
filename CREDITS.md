@@ -16,6 +16,11 @@ Source files (SVG masters, 3D models, render files) live in `Design/` and are no
 | Asset | File(s) | Source | Author | Licence | Added |
 |---|---|---|---|---|---|
 
+## Original artwork and sound
+
+The app icon is drawn by `Design/AppIcon/AppIconGenerator.swift`, and the sound effects are synthesised at run time
+by `App/Minesweeper/Audio/SoundEffects.swift`. Both are original to this project.
+
 ## Code-drawn artwork
 
 The tiles, numbers, flag, mine and question mark are drawn in code by `TileTextureFactory`
