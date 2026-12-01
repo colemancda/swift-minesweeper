@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		5E0A00000000000000000001 /* MinesweeperEngine in Frameworks */ = {isa = PBXBuildFile; productRef = 5E0A00000000000000000020 /* MinesweeperEngine */; };
+		5E0A00000000000000000011 /* MinesweeperSpriteKit in Frameworks */ = {isa = PBXBuildFile; productRef = 5E0A00000000000000000022 /* MinesweeperSpriteKit */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -28,6 +29,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				5E0A00000000000000000001 /* MinesweeperEngine in Frameworks */,
+				5E0A00000000000000000011 /* MinesweeperSpriteKit in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -71,6 +73,7 @@
 			name = Minesweeper;
 			packageProductDependencies = (
 				5E0A00000000000000000020 /* MinesweeperEngine */,
+				5E0A00000000000000000022 /* MinesweeperSpriteKit */,
 			);
 			productName = Minesweeper;
 			productReference = 5E0A00000000000000000002 /* Minesweeper.app */;
@@ -274,6 +277,10 @@
 		5E0A00000000000000000020 /* MinesweeperEngine */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = MinesweeperEngine;
+		};
+		5E0A00000000000000000022 /* MinesweeperSpriteKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = MinesweeperSpriteKit;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
